@@ -1,6 +1,12 @@
 pipeline {
     agent any
 
+    environment {
+        APP_SERVER = '172.31.4.188'
+        APP_USER = 'deploy'
+        APP_DIR = '/opt/jenkins-demo'
+    }
+
     options {
         skipDefaultCheckout()
         disableConcurrentBuilds()
@@ -15,18 +21,18 @@ pipeline {
 
         stage('Checkout') {
             steps {
-                echo 'Downloading source code from GitHub'
                 checkout scm
             }
         }
 
         stage('Build') {
             steps {
-                echo 'Installing application dependencies'
-
                 sh '''
                     python3 -m venv venv
-                    venv/bin/pip install -r requirements.txt
+
+                    venv/bin/pip install \
+                        -r requirements.txt
+
                     venv/bin/python -m py_compile app.py
                 '''
             }
@@ -34,8 +40,6 @@ pipeline {
 
         stage('Test') {
             steps {
-                echo 'Running automated tests'
-
                 sh '''
                     venv/bin/python -m unittest -v test_app.py
                 '''
@@ -44,41 +48,53 @@ pipeline {
 
         stage('Deploy') {
             steps {
-                echo 'Deploying application to EC2'
+                sshagent(credentials: ['production-ssh-key']) {
+                    sh '''
+                        scp -o BatchMode=yes \
+                            app.py requirements.txt \
+                            ${APP_USER}@${APP_SERVER}:${APP_DIR}/
 
-                sh '''
-                    cp app.py requirements.txt /opt/jenkins-demo/
+                        ssh -o BatchMode=yes \
+                            ${APP_USER}@${APP_SERVER} "
+                                set -e
+                                cd ${APP_DIR}
 
-                    python3 -m venv /opt/jenkins-demo/venv
+                                python3 -m venv venv
 
-                    /opt/jenkins-demo/venv/bin/pip install \
-                        -r /opt/jenkins-demo/requirements.txt
+                                venv/bin/pip install \
+                                    -r requirements.txt
 
-                    sudo /usr/bin/systemctl restart jenkins-demo.service
-                '''
+                                sudo -n /usr/bin/systemctl \
+                                    restart jenkins-demo.service
+                            "
+                    '''
+                }
             }
         }
 
         stage('Verify') {
             steps {
-                echo 'Checking application health'
-
-                sh '''
-                    curl --fail --retry 5 --retry-connrefused \
-                        --retry-delay 2 \
-                        http://localhost:5000/health
-                '''
+                sshagent(credentials: ['production-ssh-key']) {
+                    sh '''
+                        ssh -o BatchMode=yes \
+                            ${APP_USER}@${APP_SERVER} \
+                            "curl --fail --retry 5 \
+                            --retry-connrefused \
+                            --retry-delay 2 \
+                            http://localhost:5000/health"
+                    '''
+                }
             }
         }
     }
 
     post {
         success {
-            echo 'CI/CD Pipeline completed successfully!'
+            echo 'Production deployment successful!'
         }
 
         failure {
-            echo 'Pipeline failed. Check the console logs.'
+            echo 'Production deployment failed!'
         }
     }
 }
