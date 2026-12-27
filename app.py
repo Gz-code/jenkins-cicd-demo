@@ -11,7 +11,7 @@ def home():
         </head>
         <body style="font-family: Arial; text-align: center; padding: 80px;">
             <h1>My First Jenkins CI/CD Pipeline</h1>
-            <h2>Application Version 2.0</h2>
+            <h2>Application Version 3.0</h2>
             <p>Successfully deployed on AWS EC2 using Jenkins!</p>
         </body>
     </html>
